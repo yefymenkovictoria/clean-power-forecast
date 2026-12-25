@@ -1,0 +1,7 @@
+.venv/
+.env
+data/
+mlruns/
+*.db
+.DS_Store
+__pycache__/
