@@ -1,12 +1,16 @@
--- Model features built from past gas shares. Every value is at least
+-- Model features built from past power output. Every value is at least
 -- 48 hours old, so it is known when tomorrow's prediction is made.
 CREATE OR REPLACE VIEW power_features AS
 
--- Calculate gas share for every hour. Invalid hours become NULL instead of
--- being removed, because LAG and ROWS count rows, not hours.
-WITH shares AS (
+-- Invalid hours become NULL instead of being removed, because LAG and ROWS
+-- count rows, not hours.
+WITH hourly AS (
     SELECT
         hour_start,
+        CASE WHEN is_valid THEN nuclear END AS nuclear,
+        CASE WHEN is_valid THEN
+            nuclear + gas + hydro + wind + solar + biofuel + other
+        END AS total_output,
         CASE WHEN is_valid THEN
             gas / (nuclear + gas + hydro + wind + solar + biofuel + other)
         END AS gas_share
@@ -26,5 +30,10 @@ SELECT
     ) AS avg_gas_share_24h,
     AVG(gas_share) OVER (
         ORDER BY hour_start ROWS BETWEEN 767 PRECEDING AND 48 PRECEDING
-    ) AS avg_gas_share_30d
-FROM shares;
+    ) AS avg_gas_share_30d,
+
+    -- Low nuclear output can mean a reactor is off, which gas often replaces.
+    -- Total output shows roughly how much power Ontario is using.
+    LAG(nuclear, 48) OVER (ORDER BY hour_start) AS nuclear_48h_ago,
+    LAG(total_output, 48) OVER (ORDER BY hour_start) AS total_output_48h_ago
+FROM hourly;

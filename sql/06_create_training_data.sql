@@ -1,5 +1,5 @@
--- Final table for model training: one row per hour with the label and 22 features
--- (3 calendar, 4 past power, 15 weather forecast).
+-- Final table for model training: one row per hour with the label and 27 features
+-- (3 calendar, 6 past power, 18 weather forecast).
 CREATE OR REPLACE VIEW training_data AS
 
 -- Weather has 5 rows per hour (one per city). Pivot it to one row per hour,
@@ -29,6 +29,20 @@ WITH weather AS (
         MAX(solar_radiation) FILTER (WHERE city = 'Kingston') AS kingston_solar
     FROM weather_hourly
     GROUP BY hour_start
+),
+
+-- The label compares each hour to the previous 30 days, so compare the weather
+-- to its own 30-day average too. Positive means windier or warmer than usual.
+weather_vs_usual AS (
+    SELECT
+        *,
+        chatham_wind - AVG(chatham_wind) OVER last_30_days AS chatham_wind_vs_30d,
+        goderich_wind - AVG(goderich_wind) OVER last_30_days AS goderich_wind_vs_30d,
+        toronto_temp - AVG(toronto_temp) OVER last_30_days AS toronto_temp_vs_30d
+    FROM weather
+    WINDOW last_30_days AS (
+        ORDER BY hour_start ROWS BETWEEN 720 PRECEDING AND 1 PRECEDING
+    )
 )
 
 SELECT
@@ -45,15 +59,18 @@ SELECT
     gas_share_7d_ago,
     avg_gas_share_24h,
     avg_gas_share_30d,
+    nuclear_48h_ago,
+    total_output_48h_ago,
 
     -- Weather forecasts made 48 hours ahead.
     toronto_temp, toronto_wind, toronto_solar,
     ottawa_temp, ottawa_wind, ottawa_solar,
     chatham_temp, chatham_wind, chatham_solar,
     goderich_temp, goderich_wind, goderich_solar,
-    kingston_temp, kingston_wind, kingston_solar
+    kingston_temp, kingston_wind, kingston_solar,
+    chatham_wind_vs_30d, goderich_wind_vs_30d, toronto_temp_vs_30d
 
 -- gas_share and green_cutoff are left out because they reveal the label.
 FROM green_hours
 JOIN power_features USING (hour_start)
-JOIN weather USING (hour_start);
+JOIN weather_vs_usual USING (hour_start);
