@@ -18,13 +18,15 @@ from prepare_data import LABEL, load_data, split_by_time
 
 # ---------------------------------------------------------------------------
 # SETTINGS
-# Small, slow-learning trees are less likely to memorize the training data.
+# Chosen with tune.py for a high validation AUC and a small training gap.
 # ---------------------------------------------------------------------------
 
 MODEL_SETTINGS = {
     "n_estimators": 300,      # number of trees
     "learning_rate": 0.05,    # how much each tree changes the prediction
-    "max_depth": 4,           # maximum number of questions in a row per tree
+    "max_depth": 3,           # maximum number of questions in a row per tree
+    "min_child_weight": 50,   # stops trees from making very small groups
+    "reg_lambda": 20,         # shrinks each leaf's correction
     "subsample": 0.8,         # each tree sees a random 80% of the hours
     "colsample_bytree": 0.8,  # each tree sees a random 80% of the features
     "random_state": 42,       # gives the same result on every run
@@ -49,8 +51,8 @@ def train_model(train: pd.DataFrame) -> XGBClassifier:
     Returns:
         The trained model. XGBoost handles missing values by itself.
     """
-    model = XGBClassifier(**MODEL_SETTINGS)  # "**" passes each setting by name
-    model.fit(train[get_features(train)], train[LABEL])
+    model = XGBClassifier(**MODEL_SETTINGS)  # creates an untrained model; "**" unpacks each setting
+    model.fit(train[get_features(train)], train[LABEL]) # trains the model on the features and label
     return model
 
 
@@ -65,9 +67,9 @@ def evaluate(model: XGBClassifier, data: pd.DataFrame) -> float:
         model: the trained model.
         data: the hours to score, with features and label.
     """
-    # predict_proba() returns two columns: not green and green. [:, 1] keeps green.
+    # predict_proba() returns two columns: not green and green. [:, 1] keeps green. The model only gets the features (clues) here
     chances = model.predict_proba(data[get_features(data)])[:, 1]
-    return roc_auc_score(data[LABEL], chances)
+    return roc_auc_score(data[LABEL], chances) # compares the chances to the real answers
 
 
 # ---------------------------------------------------------------------------
